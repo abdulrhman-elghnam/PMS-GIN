@@ -1,0 +1,1522 @@
+openapi: 3.1.0
+info:
+  title: Project Management System API
+  version: 1.0.0
+  description: |
+    Sign in with `POST /auth/login` on this page, and every other request uses the access token from
+    the answer. A token lasts 15 minutes: send `POST /auth/refresh` to get a new one.
+
+    **Permissions** have names like `task.update`. People get them from their roles. In a project, their
+    workspace role, their role in the project and their teams' roles add up.
+
+    **Errors** all look the same. `message` is ready to show to people, in English or Arabic, as the
+    `Accept-Language` header asks. `fields` names the wrong fields, and the rule each one breaks. What
+    you may not see answers 404, as if it did not exist. After a 429, wait the seconds in `Retry-After`.
+
+    **Long lists** come in pages. To get the next one, send `nextCursor` back as `cursor`.
+servers:
+  - url: /api/v1
+security:
+  - accessToken: []
+tags:
+  - name: Account
+    description: Signing in, and your own profile
+  - name: Workspaces
+  - name: Members
+    description: The people in a workspace, and invitations
+  - name: Roles
+    description: What people may do
+  - name: Teams
+  - name: Projects
+    description: Projects, and who has access to them
+  - name: Board
+  - name: Tasks
+  - name: Comments
+  - name: Activity
+    description: Who did what, and when
+  - name: Notifications
+  - name: Live events
+    description: A WebSocket that tells the client what other people change
+  - name: Server
+
+paths:
+  /auth/register/code:
+    post:
+      tags: [Account]
+      summary: Get a code for a new account
+      description: |
+        For anyone. Emails 6 digits, which `POST /auth/register` needs. They work once, for 10 minutes, and
+        stop working after 5 wrong tries. A new code replaces the old one.
+
+        The answer is the same if the address already has an account; the email then says so. At most 30 an
+        hour from one place, and 10 a day for one email address.
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/Recipient' }
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        '503': { $ref: '#/components/responses/Error', description: The email could not be sent }
+        default: { $ref: '#/components/responses/Error' }
+
+  /auth/register:
+    post:
+      tags: [Account]
+      summary: Create an account
+      description: For anyone with a code from `POST /auth/register/code`. Also signs in. At most 30 an hour from one place.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Registration' }
+      responses:
+        '201': { $ref: '#/components/responses/SignedIn' }
+        '400': { $ref: '#/components/responses/Error', description: 'The code is wrong or has expired (`fields.code` is `wrong`), or a field breaks a rule' }
+        '409': { $ref: '#/components/responses/Error', description: The email address already has an account }
+        default: { $ref: '#/components/responses/Error' }
+
+  /auth/login:
+    post:
+      tags: [Account]
+      summary: Sign in
+      description: For anyone. At most 10 a minute from one place.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
+      responses:
+        '200': { $ref: '#/components/responses/SignedIn' }
+        '401': { $ref: '#/components/responses/Error', description: The email address or the password is wrong }
+        default: { $ref: '#/components/responses/Error' }
+
+  /auth/password/code:
+    post:
+      tags: [Account]
+      summary: Get a code for a new password
+      description: |
+        For anyone. Emails 6 digits, which `PUT /auth/password` needs. They work once, for 10 minutes, and
+        stop working after 5 wrong tries. A new code replaces the old one.
+
+        The answer is the same if the address has no account; the email then says so. At most 30 an hour
+        from one place, and 10 a day for one email address.
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/Recipient' }
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        '503': { $ref: '#/components/responses/Error', description: The email could not be sent }
+        default: { $ref: '#/components/responses/Error' }
+
+  /auth/password:
+    put:
+      tags: [Account]
+      summary: Replace a forgotten password
+      description: For anyone with a code from `POST /auth/password/code`. Signs you in here, and out everywhere else. At most 30 an hour from one place.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordReset' }
+      responses:
+        '200': { $ref: '#/components/responses/SignedIn' }
+        '400': { $ref: '#/components/responses/Error', description: 'The code is wrong or has expired (`fields.code` is `wrong`), or a field breaks a rule' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /auth/refresh:
+    post:
+      tags: [Account]
+      summary: Get a new access token
+      description: Uses the `refresh_token` cookie that signing in sets. The session lasts 30 days from the last refresh.
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/SignedIn' }
+        '401': { $ref: '#/components/responses/Error', description: The session has ended }
+        default: { $ref: '#/components/responses/Error' }
+
+  /auth/logout:
+    post:
+      tags: [Account]
+      summary: Sign out
+      description: Ends the session of the `refresh_token` cookie, and removes the cookie.
+      security: []
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /me:
+    get:
+      tags: [Account]
+      summary: Read your profile
+      description: For anyone signed in.
+      responses:
+        '200': { description: Your profile, content: { application/json: { schema: { $ref: '#/components/schemas/Profile' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Account]
+      summary: Edit your profile
+      description: For anyone signed in. Fields you leave out stay as they are. The email address cannot be changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfileFields' }
+      responses:
+        '200': { description: Your profile, content: { application/json: { schema: { $ref: '#/components/schemas/Profile' } } } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /me/avatar:
+    put:
+      tags: [Account]
+      summary: Upload a profile picture
+      description: For anyone signed in. A JPEG or PNG, up to 10 MB and 25 megapixels. It is cut to a square. At most 20 an hour.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200': { description: 'Your profile, with the new picture', content: { application/json: { schema: { $ref: '#/components/schemas/Profile' } } } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /me/password:
+    put:
+      tags: [Account]
+      summary: Change your password
+      description: For anyone signed in. Signs you out everywhere else. At most 10 an hour.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordChange' }
+      responses:
+        '200': { $ref: '#/components/responses/SignedIn' }
+        '400': { $ref: '#/components/responses/Error', description: 'The current password is wrong (`fields.currentPassword` is `wrong`), or the new one breaks a rule' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /me/tasks:
+    get:
+      tags: [Tasks]
+      summary: List your tasks
+      description: For anyone signed in. The tasks you are assigned to in every workspace. Open tasks come with the earliest due date first, completed ones with the latest completed first. Archived projects are left out.
+      parameters:
+        - { name: completed, in: query, description: 'True for completed tasks, false for open ones', schema: { type: boolean, default: false } }
+        - { $ref: '#/components/parameters/cursor' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '200':
+          description: A page of tasks
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/AssignedTask' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /files/{name}:
+    get:
+      tags: [Server]
+      summary: Read a public file
+      description: For anyone. Profile pictures are such files.
+      security: []
+      parameters:
+        - { name: name, in: path, required: true, description: 'The last part of an `avatarUrl`', schema: { type: string } }
+      responses:
+        '200': { description: The file, content: { image/jpeg: {} } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /workspaces:
+    get:
+      tags: [Workspaces]
+      summary: List your workspaces
+      description: For anyone signed in.
+      responses:
+        '200': { description: 'The workspaces you are in, by name', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Workspace' } } } } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Workspaces]
+      summary: Create a workspace
+      description: For anyone signed in. You become its owner, with the role Admin. At most 10 an hour.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { allOf: [{ $ref: '#/components/schemas/WorkspaceFields' }, { required: [name, slug] }] }
+      responses:
+        '201': { description: The new workspace, content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } } }
+        '409': { $ref: '#/components/responses/Error', description: The slug is already used }
+        default: { $ref: '#/components/responses/Error' }
+
+  /workspaces/{workspaceId}:
+    parameters: [{ $ref: '#/components/parameters/workspaceId' }]
+    get:
+      tags: [Workspaces]
+      summary: Read a workspace
+      description: For its members.
+      responses:
+        '200': { description: 'The workspace, with what you may do in it', content: { application/json: { schema: { $ref: '#/components/schemas/WorkspaceDetails' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Workspaces]
+      summary: Edit a workspace
+      description: Needs `workspace.manage`. Fields you leave out stay as they are.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WorkspaceFields' }
+      responses:
+        '200': { description: The workspace, content: { application/json: { schema: { $ref: '#/components/schemas/WorkspaceDetails' } } } }
+        '409': { $ref: '#/components/responses/Error', description: The slug is already used }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Workspaces]
+      summary: Delete a workspace
+      description: For its owner. Deletes its projects, tasks and comments too. This cannot be undone.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /workspaces/{workspaceId}/owner:
+    parameters: [{ $ref: '#/components/parameters/workspaceId' }]
+    put:
+      tags: [Workspaces]
+      summary: Make someone else the owner
+      description: For the owner. The new owner has to be a member, and gets the role you have.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId: { type: string, format: uuid }
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /workspaces/{workspaceId}/members:
+    parameters: [{ $ref: '#/components/parameters/workspaceId' }]
+    get:
+      tags: [Members]
+      summary: List the members
+      description: For members of the workspace.
+      responses:
+        '200': { description: 'The members, by name', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Member' } } } } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /workspaces/{workspaceId}/members/{userId}:
+    parameters: [{ $ref: '#/components/parameters/workspaceId' }, { $ref: '#/components/parameters/userId' }]
+    patch:
+      tags: [Members]
+      summary: Change a member's role
+      description: Needs `member.manage`. You can only give a role whose permissions you have yourself.
+      requestBody: { $ref: '#/components/requestBodies/RoleChoice' }
+      responses:
+        '200': { description: The member, content: { application/json: { schema: { $ref: '#/components/schemas/Member' } } } }
+        '409': { $ref: '#/components/responses/Error', description: This person is the owner }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Members]
+      summary: Remove a member, or leave
+      description: Needs `member.manage`, unless you remove yourself.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        '409': { $ref: '#/components/responses/Error', description: This person is the owner }
+        default: { $ref: '#/components/responses/Error' }
+
+  /workspaces/{workspaceId}/invitations:
+    parameters: [{ $ref: '#/components/parameters/workspaceId' }]
+    get:
+      tags: [Members]
+      summary: List the invitations
+      description: Needs `member.manage`. Accepted invitations are left out.
+      responses:
+        '200': { description: 'The invitations, the newest first', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Invitation' } } } } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Members]
+      summary: Invite someone
+      description: Needs `member.manage`. Emails a link that works once, for 7 days. You can only give a role whose permissions you have yourself. At most 100 an hour.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, roleId]
+              properties:
+                email: { type: string, format: email, maxLength: 254, examples: [omar@example.com] }
+                roleId: { type: string, format: uuid }
+      responses:
+        '201': { description: 'The invitation, with the token this one time', content: { application/json: { schema: { $ref: '#/components/schemas/SentInvitation' } } } }
+        '409': { $ref: '#/components/responses/Error', description: 'This person is already a member, or already invited' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /workspaces/{workspaceId}/invitations/{invitationId}:
+    parameters: [{ $ref: '#/components/parameters/workspaceId' }, { $ref: '#/components/parameters/invitationId' }]
+    delete:
+      tags: [Members]
+      summary: Cancel an invitation
+      description: Needs `member.manage`.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /invitations/accept:
+    post:
+      tags: [Members]
+      summary: Accept an invitation
+      description: For anyone signed in with the email address the invitation was sent to.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, description: 'The part of the link after #' }
+      responses:
+        '200':
+          description: The workspace you are now in
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workspaceId]
+                properties:
+                  workspaceId: { type: string, format: uuid }
+        '403': { $ref: '#/components/responses/Error', description: The invitation is for another email address }
+        '409': { $ref: '#/components/responses/Error', description: 'The invitation was used or has expired, or you are already a member' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /permissions:
+    get:
+      tags: [Roles]
+      summary: List all permissions
+      description: For anyone signed in.
+      responses:
+        '200':
+          description: Every permission a role can have
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [key, description]
+                  properties:
+                    key: { $ref: '#/components/schemas/Permission' }
+                    description: { type: string, description: In English or Arabic, examples: [Edit and assign tasks] }
+        default: { $ref: '#/components/responses/Error' }
+
+  /workspaces/{workspaceId}/roles:
+    parameters: [{ $ref: '#/components/parameters/workspaceId' }]
+    get:
+      tags: [Roles]
+      summary: List the roles
+      description: For members of the workspace.
+      responses:
+        '200': { description: 'The roles, the default ones first', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Role' } } } } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Roles]
+      summary: Create a role
+      description: Needs `workspace.manage`. You can only give permissions you have yourself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { allOf: [{ $ref: '#/components/schemas/RoleFields' }, { required: [name, permissions] }] }
+      responses:
+        '201': { description: The new role, content: { application/json: { schema: { $ref: '#/components/schemas/Role' } } } }
+        '409': { $ref: '#/components/responses/Error', description: Another role has this name }
+        default: { $ref: '#/components/responses/Error' }
+
+  /workspaces/{workspaceId}/roles/{roleId}:
+    parameters: [{ $ref: '#/components/parameters/workspaceId' }, { $ref: '#/components/parameters/roleId' }]
+    patch:
+      tags: [Roles]
+      summary: Edit a role
+      description: Needs `workspace.manage`. Fields you leave out stay as they are. You can only add permissions you have yourself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoleFields' }
+      responses:
+        '200': { description: The role, content: { application/json: { schema: { $ref: '#/components/schemas/Role' } } } }
+        '409': { $ref: '#/components/responses/Error', description: 'Another role has this name, someone else just changed the role, or this change is not allowed: the owner''s role keeps its permissions, and Project Lead keeps its name' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Roles]
+      summary: Delete a role
+      description: Needs `workspace.manage`.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        '409': { $ref: '#/components/responses/Error', description: 'Someone still has this role, or it is Project Lead, which the server needs' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /workspaces/{workspaceId}/teams:
+    parameters: [{ $ref: '#/components/parameters/workspaceId' }]
+    get:
+      tags: [Teams]
+      summary: List the teams
+      description: For members of the workspace.
+      responses:
+        '200': { description: 'The teams, by name', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/TeamSummary' } } } } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Teams]
+      summary: Create a team
+      description: Needs `team.manage`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100, examples: [Web] }
+      responses:
+        '201': { description: The new team, content: { application/json: { schema: { $ref: '#/components/schemas/Team' } } } }
+        '409': { $ref: '#/components/responses/Error', description: Another team has this name }
+        default: { $ref: '#/components/responses/Error' }
+
+  /teams/{teamId}:
+    parameters: [{ $ref: '#/components/parameters/teamId' }]
+    get:
+      tags: [Teams]
+      summary: Read a team
+      description: For members of the workspace.
+      responses:
+        '200': { description: 'The team, with its people', content: { application/json: { schema: { $ref: '#/components/schemas/Team' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Teams]
+      summary: Rename a team
+      description: Needs `team.manage`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100, examples: [Web] }
+      responses:
+        '200': { description: The team, content: { application/json: { schema: { $ref: '#/components/schemas/Team' } } } }
+        '409': { $ref: '#/components/responses/Error', description: Another team has this name }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Teams]
+      summary: Delete a team
+      description: Needs `team.manage`. Its people lose the roles the team has in projects.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /teams/{teamId}/members/{userId}:
+    parameters: [{ $ref: '#/components/parameters/teamId' }, { $ref: '#/components/parameters/userId' }]
+    put:
+      tags: [Teams]
+      summary: Add someone to a team
+      description: Needs `team.manage`, and every permission the team has in its projects.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Teams]
+      summary: Remove someone from a team
+      description: Needs `team.manage`.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /workspaces/{workspaceId}/projects:
+    parameters: [{ $ref: '#/components/parameters/workspaceId' }]
+    get:
+      tags: [Projects]
+      summary: List the projects
+      description: For members of the workspace. Lists only the projects you may view.
+      responses:
+        '200': { description: 'The projects, by name, the archived ones last', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Project' } } } } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Projects]
+      summary: Create a project
+      description: Needs `project.create`. You become its Project Lead, and it starts with the columns Todo, In Progress and Done.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { allOf: [{ $ref: '#/components/schemas/ProjectFields' }, { required: [key, name] }] }
+      responses:
+        '201': { description: The new project, content: { application/json: { schema: { $ref: '#/components/schemas/Project' } } } }
+        '409': { $ref: '#/components/responses/Error', description: Another project in the workspace has this key }
+        default: { $ref: '#/components/responses/Error' }
+
+  /projects/{projectId}:
+    parameters: [{ $ref: '#/components/parameters/projectId' }]
+    get:
+      tags: [Projects]
+      summary: Read a project
+      description: Needs `project.view`.
+      responses:
+        '200': { description: 'The project, with what you may do in it', content: { application/json: { schema: { $ref: '#/components/schemas/ProjectDetails' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Projects]
+      summary: Edit or archive a project
+      description: Needs `project.manage`. Fields you leave out stay as they are.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/ProjectFields' }
+                - { properties: { archived: { type: boolean, examples: [false] } } }
+      responses:
+        '200': { description: The project, content: { application/json: { schema: { $ref: '#/components/schemas/ProjectDetails' } } } }
+        '409': { $ref: '#/components/responses/Error', description: Another project in the workspace has this key }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Projects]
+      summary: Delete a project
+      description: Needs `project.manage`. Deletes its tasks and comments too. This cannot be undone.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /projects/{projectId}/access:
+    parameters: [{ $ref: '#/components/parameters/projectId' }]
+    get:
+      tags: [Projects]
+      summary: List who has access
+      description: Needs `project.view`.
+      responses:
+        '200': { description: 'The people and teams in the project, with their roles', content: { application/json: { schema: { $ref: '#/components/schemas/Access' } } } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /projects/{projectId}/members/{userId}:
+    parameters: [{ $ref: '#/components/parameters/projectId' }, { $ref: '#/components/parameters/userId' }]
+    put:
+      tags: [Projects]
+      summary: Give someone a role in the project
+      description: Needs `project.manage`. Replaces the role they had. You can only give a role whose permissions you have yourself.
+      requestBody: { $ref: '#/components/requestBodies/RoleChoice' }
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Projects]
+      summary: Take back someone's role in the project
+      description: Needs `project.manage`. They keep the access they have through the workspace or a team.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /projects/{projectId}/teams/{teamId}:
+    parameters: [{ $ref: '#/components/parameters/projectId' }, { $ref: '#/components/parameters/teamId' }]
+    put:
+      tags: [Projects]
+      summary: Give a team a role in the project
+      description: Needs `project.manage`. Replaces the role it had. You can only give a role whose permissions you have yourself.
+      requestBody: { $ref: '#/components/requestBodies/RoleChoice' }
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Projects]
+      summary: Take back a team's role in the project
+      description: Needs `project.manage`.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /projects/{projectId}/board:
+    parameters: [{ $ref: '#/components/parameters/projectId' }]
+    get:
+      tags: [Board]
+      summary: Read the board
+      description: Needs `project.view`.
+      responses:
+        '200':
+          description: The columns from first to last, each with its cards
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [columns]
+                properties:
+                  columns:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: '#/components/schemas/Column' }
+                        - type: object
+                          required: [tasks]
+                          properties:
+                            tasks: { type: array, items: { $ref: '#/components/schemas/Card' } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /projects/{projectId}/report:
+    parameters: [{ $ref: '#/components/parameters/projectId' }]
+    get:
+      tags: [Board]
+      summary: Download the board as a PDF
+      description: Needs `project.view`. In English or Arabic, as `Accept-Language` asks. At most 20 a minute.
+      responses:
+        '200': { description: The PDF file, content: { application/pdf: {} } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /projects/{projectId}/columns:
+    parameters: [{ $ref: '#/components/parameters/projectId' }]
+    post:
+      tags: [Board]
+      summary: Add a column
+      description: Needs `project.manage`. The column becomes the last one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, category]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 50, examples: [Review] }
+                category: { $ref: '#/components/schemas/Category' }
+                wipLimit: { $ref: '#/components/schemas/WipLimit' }
+      responses:
+        '201': { description: The new column, content: { application/json: { schema: { $ref: '#/components/schemas/Column' } } } }
+        '409': { $ref: '#/components/responses/Error', description: Another column in the project has this name }
+        default: { $ref: '#/components/responses/Error' }
+
+  /columns/{columnId}:
+    parameters: [{ $ref: '#/components/parameters/columnId' }]
+    patch:
+      tags: [Board]
+      summary: Rename, move or limit a column
+      description: Needs `project.manage`. Fields you leave out stay as they are.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 50, examples: [Review] }
+                position: { $ref: '#/components/schemas/Position' }
+                wipLimit: { $ref: '#/components/schemas/WipLimit' }
+      responses:
+        '200': { description: The column, content: { application/json: { schema: { $ref: '#/components/schemas/Column' } } } }
+        '409': { $ref: '#/components/responses/Error', description: Another column in the project has this name }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Board]
+      summary: Delete a column
+      description: Needs `project.manage`. Its tasks move to another column first.
+      parameters:
+        - { name: moveTasksTo, in: query, required: true, description: The column its tasks move to, schema: { type: string, format: uuid } }
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /projects/{projectId}/tasks:
+    parameters: [{ $ref: '#/components/parameters/projectId' }]
+    get:
+      tags: [Tasks]
+      summary: List and search the tasks
+      description: Needs `project.view`. The newest task comes first.
+      parameters:
+        - { name: search, in: query, description: 'Words from the title or the description, or a whole key such as SHOP-142', schema: { type: string, maxLength: 200 } }
+        - { name: columnId, in: query, schema: { type: string, format: uuid } }
+        - { name: assigneeId, in: query, schema: { type: string, format: uuid } }
+        - { name: priority, in: query, schema: { $ref: '#/components/schemas/Priority' } }
+        - { $ref: '#/components/parameters/cursor' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '200':
+          description: A page of tasks
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Card' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Tasks]
+      summary: Create a task
+      description: Needs `task.create`. The task becomes the last one in its column.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/TaskFields' }
+                - required: [title]
+                  properties:
+                    columnId: { type: [string, 'null'], format: uuid, description: The first column when left out }
+      responses:
+        '201': { description: The new task, content: { application/json: { schema: { $ref: '#/components/schemas/Task' } } } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /tasks/{taskId}:
+    parameters: [{ $ref: '#/components/parameters/taskId' }]
+    get:
+      tags: [Tasks]
+      summary: Read a task
+      description: Needs `project.view`.
+      responses:
+        '200': { description: The task, content: { application/json: { schema: { $ref: '#/components/schemas/Task' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Tasks]
+      summary: Edit a task
+      description: Needs `task.update`. Fields you leave out stay as they are.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/TaskFields' }
+                - required: [version]
+                  properties:
+                    version: { $ref: '#/components/schemas/Version' }
+      responses:
+        '200': { description: 'The task, with its new version', content: { application/json: { schema: { $ref: '#/components/schemas/Task' } } } }
+        '409': { $ref: '#/components/responses/Error', description: Someone else changed the task after you read it }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Tasks]
+      summary: Delete a task
+      description: Needs `task.delete`.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /tasks/{taskId}/move:
+    parameters: [{ $ref: '#/components/parameters/taskId' }]
+    patch:
+      tags: [Tasks]
+      summary: Move a card on the board
+      description: Needs `task.update`. A task in a done column counts as completed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [columnId, position, version]
+              properties:
+                columnId: { type: string, format: uuid }
+                position: { $ref: '#/components/schemas/Position' }
+                version: { $ref: '#/components/schemas/Version' }
+      responses:
+        '200': { description: 'The task, with its new version', content: { application/json: { schema: { $ref: '#/components/schemas/Task' } } } }
+        '409': { $ref: '#/components/responses/Error', description: Someone else changed the task after you read it }
+        default: { $ref: '#/components/responses/Error' }
+
+  /tasks/{taskId}/assignees/{userId}:
+    parameters: [{ $ref: '#/components/parameters/taskId' }, { $ref: '#/components/parameters/userId' }]
+    put:
+      tags: [Tasks]
+      summary: Assign someone
+      description: Needs `task.update`.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        '409': { $ref: '#/components/responses/Error', description: This person may not view the project }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Tasks]
+      summary: Unassign someone
+      description: Needs `task.update`.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /tasks/{taskId}/comments:
+    parameters: [{ $ref: '#/components/parameters/taskId' }]
+    get:
+      tags: [Comments]
+      summary: List the comments
+      description: Needs `project.view`. The oldest comment comes first.
+      parameters:
+        - { $ref: '#/components/parameters/cursor' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '200':
+          description: A page of comments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Comment' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Comments]
+      summary: Write a comment
+      description: Needs `comment.create`. At most 30 a minute.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 10000, examples: [It only happens when a book is out of stock.] }
+                mentions: { type: [array, 'null'], maxItems: 50, items: { type: string, format: uuid }, description: The people to notify because the comment names them, examples: [[]] }
+      responses:
+        '201': { description: The new comment, content: { application/json: { schema: { $ref: '#/components/schemas/Comment' } } } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /comments/{commentId}:
+    parameters: [{ $ref: '#/components/parameters/commentId' }]
+    patch:
+      tags: [Comments]
+      summary: Edit a comment
+      description: For the person who wrote it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 10000, examples: [It only happens when a book is out of stock.] }
+      responses:
+        '200': { description: The comment, content: { application/json: { schema: { $ref: '#/components/schemas/Comment' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Comments]
+      summary: Delete a comment
+      description: For the person who wrote it, and for people with `project.manage`.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /workspaces/{workspaceId}/activity:
+    parameters: [{ $ref: '#/components/parameters/workspaceId' }]
+    get:
+      tags: [Activity]
+      summary: List what happened in a workspace
+      description: Needs `workspace.manage`. Includes every project in it.
+      parameters:
+        - { $ref: '#/components/parameters/cursor' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '200': { $ref: '#/components/responses/ActivityPage' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /projects/{projectId}/activity:
+    parameters: [{ $ref: '#/components/parameters/projectId' }]
+    get:
+      tags: [Activity]
+      summary: List what happened in a project
+      description: Needs `project.view`.
+      parameters:
+        - { $ref: '#/components/parameters/cursor' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '200': { $ref: '#/components/responses/ActivityPage' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /tasks/{taskId}/activity:
+    parameters: [{ $ref: '#/components/parameters/taskId' }]
+    get:
+      tags: [Activity]
+      summary: List what happened to a task
+      description: Needs `project.view`.
+      parameters:
+        - { $ref: '#/components/parameters/cursor' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '200': { $ref: '#/components/responses/ActivityPage' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: List your notifications
+      description: For anyone signed in.
+      parameters:
+        - { $ref: '#/components/parameters/cursor' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '200':
+          description: 'A page of notifications, the newest first'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /notifications/unread-count:
+    get:
+      tags: [Notifications]
+      summary: Count your unread notifications
+      description: For anyone signed in.
+      responses:
+        '200':
+          description: The number
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count]
+                properties:
+                  count: { type: integer, minimum: 0, examples: [3] }
+        default: { $ref: '#/components/responses/Error' }
+
+  /notifications/{notificationId}/read:
+    parameters:
+      - { name: notificationId, in: path, required: true, schema: { type: integer, format: int64 } }
+    post:
+      tags: [Notifications]
+      summary: Mark a notification as read
+      description: For the person it was sent to.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /notifications/read-all:
+    post:
+      tags: [Notifications]
+      summary: Mark all your notifications as read
+      description: For anyone signed in.
+      responses:
+        '204': { $ref: '#/components/responses/Done' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /ws/tickets:
+    post:
+      tags: [Live events]
+      summary: Get a ticket for the WebSocket
+      description: For anyone signed in. A ticket works once. At most 60 a minute.
+      responses:
+        '201':
+          description: The ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticket, expiresIn]
+                properties:
+                  ticket: { type: string, examples: [K3MZQ5V7N2XJ4WBTR6YHC8DPFA] }
+                  expiresIn: { type: integer, description: In seconds, examples: [30] }
+        default: { $ref: '#/components/responses/Error' }
+
+  /ws:
+    get:
+      tags: [Live events]
+      summary: Open the WebSocket
+      description: |
+        For anyone with a ticket. This page cannot open it: use `new WebSocket(…)` in the client.
+
+        Send `{"projectId": "…"}` to follow a project, and `{"projectId": null}` to stop. The server
+        answers with the type `project.opened`, or `project.refused` if you may not view it.
+
+        When someone changes the project, the server sends `{"type", "projectId", "actorId", "data"}`:
+
+        | Type | Data |
+        |---|---|
+        | `task.created`, `task.updated`, `task.moved`, `task.assigned`, `task.unassigned` | The card |
+        | `column.created`, `column.updated` | The column |
+        | `comment.created`, `comment.updated` | The comment |
+        | `project.updated` | The project |
+        | `task.deleted`, `column.deleted`, `project.deleted` | Only the `id` |
+        | `comment.deleted` | The `id` and the `taskId` |
+
+        `{"type": "notification.created"}` comes when you get a notification, whatever project you follow.
+      security: []
+      parameters:
+        - { name: ticket, in: query, required: true, schema: { type: string } }
+      responses:
+        '101': { description: The WebSocket is open }
+        '401': { $ref: '#/components/responses/Error', description: 'The ticket was used, or is older than 30 seconds' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /health:
+    servers: [{ url: / }]
+    get:
+      tags: [Server]
+      summary: Check the server and its database
+      description: For anyone. Its address does not start with `/api/v1`.
+      security: []
+      responses:
+        '200': { description: Both work, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } }
+        '503': { description: The database does not answer, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } }
+
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Signing in on this page fills this in for you.
+
+  parameters:
+    workspaceId: { name: workspaceId, in: path, required: true, schema: { type: string, format: uuid } }
+    userId: { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+    invitationId: { name: invitationId, in: path, required: true, schema: { type: string, format: uuid } }
+    roleId: { name: roleId, in: path, required: true, schema: { type: string, format: uuid } }
+    teamId: { name: teamId, in: path, required: true, schema: { type: string, format: uuid } }
+    projectId: { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+    columnId: { name: columnId, in: path, required: true, schema: { type: string, format: uuid } }
+    taskId: { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+    commentId: { name: commentId, in: path, required: true, schema: { type: string, format: uuid } }
+    cursor: { name: cursor, in: query, description: The `nextCursor` of the page before, schema: { type: string } }
+    limit: { name: limit, in: query, description: The size of a page, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+
+  requestBodies:
+    Recipient:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email]
+            properties:
+              email: { type: string, format: email, maxLength: 254, examples: [layla@example.com] }
+    RoleChoice:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [roleId]
+            properties:
+              roleId: { type: string, format: uuid }
+
+  responses:
+    Done:
+      description: Done
+    Error:
+      description: Any other error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    SignedIn:
+      description: You are signed in. The answer also sets the `refresh_token` cookie.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [accessToken]
+            properties:
+              accessToken: { type: string, description: 'Send it as `Authorization: Bearer <token>`' }
+    ActivityPage:
+      description: A page of activity, the newest first
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items, nextCursor]
+            properties:
+              items: { type: array, items: { $ref: '#/components/schemas/Activity' } }
+              nextCursor: { $ref: '#/components/schemas/NextCursor' }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, enum: [bad_request, unauthenticated, forbidden, not_found, conflict, too_large, too_many_requests, unavailable, internal] }
+        message: { type: string, examples: [Some fields are not valid.] }
+        fields:
+          type: object
+          description: Each wrong field, with the rule it breaks
+          additionalProperties: { type: string }
+          examples: [{ name: required, password: min=8 }]
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, examples: [ok] }
+
+    NextCursor:
+      type: [string, 'null']
+      description: Null on the last page
+
+    Named:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+
+    Person:
+      type: object
+      required: [id, fullName, avatarUrl]
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: string, examples: [Layla Hassan] }
+        avatarUrl: { type: [string, 'null'], format: uri }
+
+    Registration:
+      type: object
+      required: [email, password, fullName, code]
+      properties:
+        email: { type: string, format: email, maxLength: 254, examples: [layla@example.com] }
+        password: { type: string, minLength: 8, description: At most 72 bytes, examples: [a-long-password] }
+        fullName: { type: string, minLength: 1, maxLength: 100, examples: [Layla Hassan] }
+        code: { $ref: '#/components/schemas/Code' }
+
+    Code:
+      type: string
+      pattern: '^[0-9]{6}$'
+      description: The 6 digits from the newest email
+      examples: ['482915']
+
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, examples: [layla@example.com] }
+        password: { type: string, examples: [a-long-password] }
+
+    PasswordChange:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string }
+        newPassword: { type: string, minLength: 8, description: At most 72 bytes }
+
+    PasswordReset:
+      type: object
+      required: [email, code, newPassword]
+      properties:
+        email: { type: string, examples: [layla@example.com] }
+        code: { $ref: '#/components/schemas/Code' }
+        newPassword: { type: string, minLength: 8, description: At most 72 bytes }
+
+    ProfileFields:
+      type: object
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 100, examples: [Layla Hassan] }
+        avatarUrl: { type: [string, 'null'], format: uri, maxLength: 2000, description: Null removes the picture, examples: [null] }
+
+    Profile:
+      type: object
+      required: [id, email, fullName, avatarUrl, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        fullName: { type: string, examples: [Layla Hassan] }
+        avatarUrl: { type: [string, 'null'], format: uri }
+        createdAt: { type: string, format: date-time }
+
+    WorkspaceFields:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, examples: [Marsa Books] }
+        slug: { type: string, maxLength: 50, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', examples: [marsa-books] }
+
+    Workspace:
+      type: object
+      required: [id, name, slug, ownerId, role, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, examples: [Marsa Books] }
+        slug: { type: string, examples: [marsa-books] }
+        ownerId: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/Named', description: Your role }
+        createdAt: { type: string, format: date-time }
+
+    WorkspaceDetails:
+      allOf:
+        - { $ref: '#/components/schemas/Workspace' }
+        - type: object
+          required: [permissions]
+          properties:
+            permissions: { type: array, items: { $ref: '#/components/schemas/Permission' } }
+
+    Member:
+      type: object
+      required: [id, fullName, email, avatarUrl, role, isOwner, joinedAt]
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: string, examples: [Omar Nasser] }
+        email: { type: string, format: email }
+        avatarUrl: { type: [string, 'null'], format: uri }
+        role: { $ref: '#/components/schemas/Named' }
+        isOwner: { type: boolean }
+        joinedAt: { type: string, format: date-time }
+
+    Invitation:
+      type: object
+      required: [id, email, role, invitedBy, expiresAt, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/Named' }
+        invitedBy: { anyOf: [{ $ref: '#/components/schemas/Person' }, { type: 'null' }] }
+        expiresAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    SentInvitation:
+      allOf:
+        - { $ref: '#/components/schemas/Invitation' }
+        - type: object
+          required: [token, emailed]
+          properties:
+            token: { type: string, description: 'The link is `<client>/invitation#<token>`' }
+            emailed: { type: boolean, description: 'When false, pass on the link yourself' }
+
+    Permission:
+      type: string
+      enum: [workspace.manage, member.manage, team.manage, project.create, project.view, project.manage, task.create, task.update, task.delete, comment.create]
+
+    RoleFields:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 50, examples: [Tester] }
+        permissions: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/Permission' }, examples: [[project.view, comment.create]] }
+
+    Role:
+      type: object
+      required: [id, name, isDefault, permissions]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, examples: [Contributor] }
+        isDefault: { type: boolean, description: True for the five roles every workspace starts with }
+        permissions: { type: array, items: { $ref: '#/components/schemas/Permission' } }
+
+    TeamSummary:
+      type: object
+      required: [id, name, memberCount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, examples: [Web] }
+        memberCount: { type: integer, examples: [4] }
+        createdAt: { type: string, format: date-time }
+
+    Team:
+      type: object
+      required: [id, workspaceId, name, members, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        workspaceId: { type: string, format: uuid }
+        name: { type: string, examples: [Web] }
+        members: { type: array, items: { $ref: '#/components/schemas/Person' } }
+        createdAt: { type: string, format: date-time }
+
+    ProjectFields:
+      type: object
+      properties:
+        key: { type: string, pattern: '^[A-Z][A-Z0-9]{1,9}$', description: 'Tasks are numbered with it: SHOP-1, SHOP-2', examples: [SHOP] }
+        name: { type: string, minLength: 1, maxLength: 100, examples: [Online store] }
+        description: { type: string, maxLength: 10000, examples: [The website where readers buy books.] }
+
+    Project:
+      type: object
+      required: [id, workspaceId, key, name, description, archivedAt, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        workspaceId: { type: string, format: uuid }
+        key: { type: string, examples: [SHOP] }
+        name: { type: string, examples: [Online store] }
+        description: { type: string }
+        archivedAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    ProjectDetails:
+      allOf:
+        - { $ref: '#/components/schemas/Project' }
+        - type: object
+          required: [permissions]
+          properties:
+            permissions: { type: array, items: { $ref: '#/components/schemas/Permission' } }
+
+    Access:
+      type: object
+      required: [people, teams]
+      properties:
+        people:
+          type: array
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/Person' }
+              - type: object
+                required: [roles]
+                properties:
+                  roles:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: '#/components/schemas/Named' }
+                        - type: object
+                          required: [source, teamId]
+                          properties:
+                            source: { type: string, enum: [workspace, project, team], description: Where the role comes from }
+                            teamId: { type: [string, 'null'], format: uuid, description: The team it comes from }
+        teams:
+          type: array
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/Named' }
+              - type: object
+                required: [role]
+                properties:
+                  role: { $ref: '#/components/schemas/Named' }
+
+    Category:
+      type: string
+      enum: [todo, in_progress, done]
+      description: A task in a done column counts as completed
+
+    WipLimit:
+      type: [integer, 'null']
+      minimum: 1
+      maximum: 1000
+      description: How many tasks the column should hold. People can still go over it. Null means no limit.
+      examples: [4]
+
+    Position:
+      type: number
+      description: Things are sorted by position. To put one between two others, send a number between theirs.
+      examples: [1.5]
+
+    Column:
+      type: object
+      required: [id, projectId, name, category, position, wipLimit]
+      properties:
+        id: { type: string, format: uuid }
+        projectId: { type: string, format: uuid }
+        name: { type: string, examples: [Review] }
+        category: { $ref: '#/components/schemas/Category' }
+        position: { $ref: '#/components/schemas/Position' }
+        wipLimit: { $ref: '#/components/schemas/WipLimit' }
+
+    Priority:
+      type: string
+      enum: [none, low, medium, high, urgent]
+
+    Version:
+      type: integer
+      description: The version you read. It grows with every change, so the server can tell when yours is old.
+      examples: [1]
+
+    TaskFields:
+      type: object
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200, examples: [Show delivery time before checkout] }
+        description: { type: string, maxLength: 50000, examples: [People ask for this every day.] }
+        priority: { $ref: '#/components/schemas/Priority', examples: [medium] }
+        dueDate: { type: [string, 'null'], format: date, examples: ['2027-01-15'] }
+
+    Card:
+      type: object
+      required: [id, projectId, columnId, number, key, title, priority, position, dueDate, version, completedAt, assignees]
+      properties:
+        id: { type: string, format: uuid }
+        projectId: { type: string, format: uuid }
+        columnId: { type: string, format: uuid }
+        number: { type: integer, examples: [151] }
+        key: { type: string, examples: [SHOP-151] }
+        title: { type: string, examples: [Show delivery time before checkout] }
+        priority: { $ref: '#/components/schemas/Priority' }
+        position: { $ref: '#/components/schemas/Position' }
+        dueDate: { type: [string, 'null'], format: date }
+        version: { $ref: '#/components/schemas/Version' }
+        completedAt: { type: [string, 'null'], format: date-time }
+        assignees: { type: array, items: { $ref: '#/components/schemas/Person' } }
+
+    AssignedTask:
+      allOf:
+        - { $ref: '#/components/schemas/Card' }
+        - type: object
+          required: [project, workspace]
+          properties:
+            project: { $ref: '#/components/schemas/Named' }
+            workspace: { $ref: '#/components/schemas/Named' }
+
+    Task:
+      allOf:
+        - { $ref: '#/components/schemas/Card' }
+        - type: object
+          required: [workspaceId, description, createdBy, createdAt, updatedAt]
+          properties:
+            workspaceId: { type: string, format: uuid }
+            description: { type: string }
+            createdBy: { anyOf: [{ $ref: '#/components/schemas/Person' }, { type: 'null' }] }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+
+    Comment:
+      type: object
+      required: [id, taskId, body, author, createdAt, editedAt]
+      properties:
+        id: { type: string, format: uuid }
+        taskId: { type: string, format: uuid }
+        body: { type: string, examples: [It only happens when a book is out of stock.] }
+        author: { anyOf: [{ $ref: '#/components/schemas/Person' }, { type: 'null' }] }
+        createdAt: { type: string, format: date-time }
+        editedAt: { type: [string, 'null'], format: date-time }
+
+    Activity:
+      type: object
+      required: [id, workspaceId, projectId, task, actor, action, entityType, entityId, changes, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        workspaceId: { type: string, format: uuid }
+        projectId: { type: [string, 'null'], format: uuid }
+        task:
+          anyOf:
+            - type: object
+              required: [id, key, title]
+              properties:
+                id: { type: string, format: uuid }
+                key: { type: string, examples: [SHOP-151] }
+                title: { type: string }
+            - type: 'null'
+        actor: { anyOf: [{ $ref: '#/components/schemas/Person' }, { type: 'null' }], description: Who did it }
+        action: { type: string, examples: [task.moved] }
+        entityType: { type: string, enum: [workspace, member, invitation, role, team, project, column, task, comment] }
+        entityId: { type: string, format: uuid }
+        changes:
+          type: [object, 'null']
+          description: Each field that changed
+          additionalProperties:
+            type: object
+            required: [from, to]
+            properties:
+              from: {}
+              to: {}
+          examples: [{ column: { from: In progress, to: Review } }]
+        createdAt: { type: string, format: date-time }
+
+    Notification:
+      allOf:
+        - { $ref: '#/components/schemas/Activity' }
+        - type: object
+          required: [reason, readAt]
+          properties:
+            reason: { type: string, enum: [assigned, mentioned, commented, status_changed, due_soon] }
+            readAt: { type: [string, 'null'], format: date-time }

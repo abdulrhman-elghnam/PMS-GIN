@@ -1,0 +1,234 @@
+TASK MANAGEMENT API - ENDPOINTS
+Go (Gin) + Angular + PostgreSQL
+
+Base path: /api/v1
+Total: 74 endpoints
+
+"Member" = anyone in the workspace.
+Names like task.update are the permissions from schema.sql.
+
+
+1. LOGIN AND PROFILE
+--------------------------------------------------------------------------------
+POST    /auth/register/code
+        Email a code to confirm the address               Who: public
+POST    /auth/register
+        Create an account (send the code)                 Who: public
+POST    /auth/login
+        Log in                                            Who: public
+POST    /auth/password/code
+        Email a code to replace a forgotten password      Who: public
+PUT     /auth/password
+        Set a new password (send the code)                Who: public
+POST    /auth/refresh
+        Renew the session                                 Who: refresh token
+POST    /auth/logout
+        End the session                                   Who: refresh token
+GET     /me
+        Read your profile                                 Who: logged in
+PATCH   /me
+        Edit your profile                                 Who: logged in
+PUT     /me/avatar
+        Upload a profile picture (form field: file)       Who: logged in
+PUT     /me/password
+        Change password, log out everywhere else          Who: logged in
+GET     /me/tasks
+        Tasks assigned to you, all workspaces             Who: logged in
+GET     /files/:name
+        A public file, such as a profile picture          Who: public
+
+
+2. WORKSPACES
+--------------------------------------------------------------------------------
+GET     /workspaces
+        List your workspaces                              Who: logged in
+POST    /workspaces
+        Create a workspace                                Who: logged in
+GET     /workspaces/:workspaceId
+        Read one workspace                                Who: Member
+PATCH   /workspaces/:workspaceId
+        Edit name or slug                                 Who: workspace.manage
+DELETE  /workspaces/:workspaceId
+        Delete the workspace                              Who: owner
+PUT     /workspaces/:workspaceId/owner
+        Transfer ownership                                Who: owner
+
+
+3. MEMBERS AND INVITATIONS
+--------------------------------------------------------------------------------
+GET     /workspaces/:workspaceId/members
+        List members                                      Who: Member
+PATCH   /workspaces/:workspaceId/members/:userId
+        Change a member's role                            Who: member.manage
+DELETE  /workspaces/:workspaceId/members/:userId
+        Remove a member, or leave                         Who: member.manage or yourself
+GET     /workspaces/:workspaceId/invitations
+        List invitations                                  Who: member.manage
+POST    /workspaces/:workspaceId/invitations
+        Invite by email (also returns the token once)     Who: member.manage
+DELETE  /workspaces/:workspaceId/invitations/:invitationId
+        Cancel an invitation                              Who: member.manage
+POST    /invitations/accept
+        Accept an invitation (token in the body)          Who: logged in
+
+
+4. ROLES AND PERMISSIONS
+--------------------------------------------------------------------------------
+GET     /permissions
+        List all permissions                              Who: logged in
+GET     /workspaces/:workspaceId/roles
+        List roles with their permissions                 Who: Member
+POST    /workspaces/:workspaceId/roles
+        Create a role                                     Who: workspace.manage
+PATCH   /workspaces/:workspaceId/roles/:roleId
+        Edit a role                                       Who: workspace.manage
+DELETE  /workspaces/:workspaceId/roles/:roleId
+        Delete a role (409 if in use)                     Who: workspace.manage
+
+
+5. TEAMS
+--------------------------------------------------------------------------------
+GET     /workspaces/:workspaceId/teams
+        List teams                                        Who: Member
+POST    /workspaces/:workspaceId/teams
+        Create a team                                     Who: team.manage
+GET     /teams/:teamId
+        Read a team with its members                      Who: Member
+PATCH   /teams/:teamId
+        Rename a team                                     Who: team.manage
+DELETE  /teams/:teamId
+        Delete a team                                     Who: team.manage
+PUT     /teams/:teamId/members/:userId
+        Add a member to the team                          Who: team.manage
+DELETE  /teams/:teamId/members/:userId
+        Remove a member from the team                     Who: team.manage
+
+
+6. PROJECTS AND ACCESS
+--------------------------------------------------------------------------------
+GET     /workspaces/:workspaceId/projects
+        List the projects you can view                    Who: Member
+POST    /workspaces/:workspaceId/projects
+        Create a project                                  Who: project.create
+GET     /projects/:projectId
+        Read one project                                  Who: project.view
+PATCH   /projects/:projectId
+        Edit or archive                                   Who: project.manage
+DELETE  /projects/:projectId
+        Delete the project                                Who: project.manage
+GET     /projects/:projectId/access
+        Who has access, with which role                   Who: project.view
+PUT     /projects/:projectId/members/:userId
+        Set a person's role in the project                Who: project.manage
+DELETE  /projects/:projectId/members/:userId
+        Remove a person's role                            Who: project.manage
+PUT     /projects/:projectId/teams/:teamId
+        Set a team's role in the project                  Who: project.manage
+DELETE  /projects/:projectId/teams/:teamId
+        Remove a team's role                              Who: project.manage
+
+
+7. KANBAN BOARD
+--------------------------------------------------------------------------------
+GET     /projects/:projectId/board
+        Columns and cards in one call                     Who: project.view
+GET     /projects/:projectId/report
+        The board as a PDF file                           Who: project.view
+POST    /projects/:projectId/columns
+        Add a column                                      Who: project.manage
+PATCH   /columns/:columnId
+        Rename, reorder, set WIP limit                    Who: project.manage
+DELETE  /columns/:columnId?moveTasksTo=<columnId>
+        Move its tasks, then delete the column            Who: project.manage
+
+
+8. TASKS
+--------------------------------------------------------------------------------
+GET     /projects/:projectId/tasks
+        List with filters and search                      Who: project.view
+POST    /projects/:projectId/tasks
+        Create a task                                     Who: task.create
+GET     /tasks/:taskId
+        Task details                                      Who: project.view
+PATCH   /tasks/:taskId
+        Edit fields (send version)                        Who: task.update
+DELETE  /tasks/:taskId
+        Soft delete                                       Who: task.delete
+PATCH   /tasks/:taskId/move
+        Move the card (send column, position, version)    Who: task.update
+PUT     /tasks/:taskId/assignees/:userId
+        Assign a person                                   Who: task.update
+DELETE  /tasks/:taskId/assignees/:userId
+        Unassign a person                                 Who: task.update
+
+
+9. COMMENTS
+--------------------------------------------------------------------------------
+GET     /tasks/:taskId/comments
+        List comments                                     Who: project.view
+POST    /tasks/:taskId/comments
+        Add a comment                                     Who: comment.create
+PATCH   /comments/:commentId
+        Edit a comment                                    Who: author
+DELETE  /comments/:commentId
+        Delete a comment                                  Who: author or project.manage
+
+
+10. ACTIVITY LOG
+--------------------------------------------------------------------------------
+GET     /workspaces/:workspaceId/activity
+        Full workspace log                                Who: workspace.manage
+GET     /projects/:projectId/activity
+        Project log                                       Who: project.view
+GET     /tasks/:taskId/activity
+        Task history                                      Who: project.view
+
+
+11. NOTIFICATIONS AND REAL-TIME
+--------------------------------------------------------------------------------
+GET     /notifications
+        List your notifications                           Who: yourself
+GET     /notifications/unread-count
+        Number for the badge                              Who: yourself
+POST    /notifications/:notificationId/read
+        Mark one as read                                  Who: yourself
+POST    /notifications/read-all
+        Mark all as read                                  Who: yourself
+POST    /ws/tickets
+        Get a one-time ticket (expires in about 30 s)     Who: logged in
+GET     /ws?ticket=<ticket>
+        Open the WebSocket                                Who: valid ticket
+
+
+RULES YOUR GO CODE MUST ENFORCE (the database won't)
+--------------------------------------------------------------------------------
+1. New project: make the creator Project Lead and add the default columns in the
+   same transaction. The default Member role only has project.create, so
+   otherwise they couldn't open their own project.
+2. Giving roles: refuse any role that has permissions the giver lacks. Otherwise
+   someone with member.manage could make themselves Admin.
+3. Assigning a task: check that the person can view the project. The database
+   only checks that they are in the workspace.
+4. Owner: block removing or demoting them until ownership is transferred.
+5. Inviting again: replace the expired invitation, because it still counts as
+   open in the unique index.
+6. Codes by email: 6 digits, for 10 minutes, one use, 5 tries. Always answer the
+   same, so that nobody can find out which addresses have an account; the email
+   says it.
+
+
+STATUS CODES
+--------------------------------------------------------------------------------
+401     Not logged in, or the token expired or was revoked
+403     Can view it, but not allowed to do this action
+404     Doesn't exist, or the user isn't allowed to view it
+409     Version conflict on a task, or the role is still in use
+503     The email with the code could not be sent
+
+
+CONVENTIONS
+--------------------------------------------------------------------------------
+- Use the same parameter name everywhere. Gin panics at startup if you mix
+  /projects/:projectId with /projects/:id/...
+- Page long lists with ?cursor=...&limit=... and use the last id as the cursor
+  for activity and notifications.
