@@ -2,9 +2,37 @@
 
 The API of the project management system, in Go with PostgreSQL and Redis.
 
+## Settings
+
+The settings hold passwords, so they are not in git. Each file has an example beside it, which explains every line:
+
+| File               | Read by             | Example                    |
+| ------------------ | ------------------- | -------------------------- |
+| `.env.development` | `go run ./source`   | `.env.development.example` |
+| `.env.production`  | `docker compose up` | `.env.production.example`  |
+
+On a new computer, copy the one you need and fill in the empty values. `-n` keeps a file that is already there:
+
+```bash
+cp -n .env.development.example .env.development
+cp -n .env.production.example .env.production
+```
+
+- `openssl rand -hex 32` makes a value for `ACCESS_TOKEN_SECRET`, `ENCRYPTION_KEY` and `POSTGRES_PASSWORD`. Make a new one for each.
+- Email and signing in with Google may stay empty in `.env.development`. Codes then show in the terminal. In Docker the server does not start without them.
+- For signing in with Google, make a client of the type "Web application" in the [Google console](https://console.cloud.google.com/apis/credentials). Its "Authorized redirect URIs" need the address of the server, not the one of the app: `http://localhost:8080/api/v1/auth/google/callback`, and for Docker `http://localhost/api/v1/auth/google/callback`.
+
+A new setting belongs in the example files too, without its private value.
+
 ## While you work on it
 
-`go run ./source` reads `.env.development` and answers at http://localhost:8080. It needs PostgreSQL and Redis on this computer.
+This needs Go, and PostgreSQL and Redis running on this computer. `DATABASE_URL` must name a database that exists; it may be empty.
+
+```bash
+go run ./source
+```
+
+The server creates and updates its tables at every start and answers at http://localhost:8080. All endpoints are described at http://localhost:8080/docs/.
 
 ## In Docker
 
@@ -12,7 +40,7 @@ nginx shows the app and passes everything under `/api/` on to the server. Postgr
 
 Docker 25 or newer must be running, and the folders `client` and `server` must stand next to each other.
 
-1. In `client`: `npm run build`
+1. In `client`: `npm install` the first time, then `npm run build`
 2. In `server`: `docker compose up -d --build`
 3. Open http://localhost
 
@@ -31,7 +59,7 @@ After a change in the app, repeat step 1. After a change in the server or in `.e
 
 ## On a rented server
 
-`.env.production` holds passwords, so it is not in git. Copy it there yourself. Without a domain, `CLIENT_ORIGIN` and `SERVER_ORIGIN` are both `http://` and the address of the server.
+`.env.production` is not in git. Copy it there yourself, or make a new one from the example. Without a domain, `CLIENT_ORIGIN` and `SERVER_ORIGIN` are both `http://` and the address of the server.
 
 - Without a domain there is no HTTPS, so passwords travel unprotected. Use it for tests only.
 - Google accepts `localhost` and real domains, but no plain addresses such as `http://203.0.113.5`.
