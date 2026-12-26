@@ -11,13 +11,16 @@ import (
 	"time"
 
 	"github.com/resend/resend-go/v4"
+	smtp "github.com/wneessen/go-mail"
 )
 
-const mailTimeout = 10 * time.Second
+const (
+	mailSender  = "Project Management System"
+	mailTimeout = 10 * time.Second
+)
 
 type Mail struct {
-	client *resend.Client
-	from   string
+	deliver func(ctx context.Context, letter Letter, html, text string) error
 }
 
 type Letter struct {
@@ -42,30 +45,59 @@ var page = template.Must(template.New("mail").Parse(`<!DOCTYPE html>
 </html>
 `))
 
-func NewMail(apiKey, from string) (Mail, error) {
+func NewMailboxMail(host string, port int, address, password string) (Mail, error) {
+	if _, err := mail.ParseAddress(address); err != nil {
+		return Mail{}, errors.New("APP_MAIL must be an email address")
+	}
+	encryption := smtp.WithTLSPolicy(smtp.TLSMandatory)
+	if port == smtp.DefaultPortSSL {
+		encryption = smtp.WithSSL()
+	}
+	client, err := smtp.NewClient(host, smtp.WithPort(port), encryption, smtp.WithTimeout(mailTimeout),
+		smtp.WithSMTPAuth(smtp.SMTPAuthAutoDiscover), smtp.WithUsername(address), smtp.WithPassword(password))
+	if err != nil {
+		return Mail{}, err
+	}
+	return Mail{func(ctx context.Context, letter Letter, html, text string) error {
+		message := smtp.NewMsg()
+		if err := errors.Join(message.FromFormat(mailSender, address), message.To(letter.To)); err != nil {
+			return err
+		}
+		message.Subject(letter.Subject)
+		message.SetBodyString(smtp.TypeTextPlain, text)
+		message.AddAlternativeString(smtp.TypeTextHTML, html)
+		return client.DialAndSendWithContext(ctx, message)
+	}}, nil
+}
+
+func NewResendMail(apiKey, from string) (Mail, error) {
 	if apiKey == "" {
 		return Mail{}, nil
 	}
 	if _, err := mail.ParseAddress(from); err != nil {
 		return Mail{}, errors.New("MAIL_FROM must look like Task Management <tasks@example.com>")
 	}
-	return Mail{resend.NewCustomClient(&http.Client{Timeout: mailTimeout}, apiKey), from}, nil
+	client := resend.NewCustomClient(&http.Client{Timeout: mailTimeout}, apiKey)
+	return Mail{func(ctx context.Context, letter Letter, html, text string) error {
+		_, err := client.Emails.SendWithContext(ctx, &resend.SendEmailRequest{
+			From:    from,
+			To:      []string{letter.To},
+			Subject: letter.Subject,
+			Html:    html,
+			Text:    text,
+		})
+		return err
+	}}, nil
 }
 
 func (m Mail) Send(ctx context.Context, letter Letter) error {
-	if m.client == nil {
-		return errors.New("email is off: RESEND_API_KEY is not set")
+	if m.deliver == nil {
+		return errors.New("email is off: MAIL_HOST and RESEND_API_KEY are not set")
 	}
 	var html strings.Builder
 	if err := page.Execute(&html, letter); err != nil {
 		return err
 	}
-	_, err := m.client.Emails.SendWithContext(context.WithoutCancel(ctx), &resend.SendEmailRequest{
-		From:    m.from,
-		To:      []string{letter.To},
-		Subject: letter.Subject,
-		Html:    html.String(),
-		Text:    letter.Text + "\n\n" + cmp.Or(letter.Code, letter.Link) + "\n\n" + letter.Note + "\n",
-	})
-	return err
+	text := letter.Text + "\n\n" + cmp.Or(letter.Code, letter.Link) + "\n\n" + letter.Note + "\n"
+	return m.deliver(context.WithoutCancel(ctx), letter, html.String(), text)
 }

@@ -21,7 +21,7 @@ func (c controller) mount(me *gin.RouterGroup, guards guard.Guard) {
 }
 
 func (c controller) read(ctx *gin.Context) (profile, error) {
-	return toProfile(guard.Current[model.User](ctx)), nil
+	return c.service.read(ctx.Request.Context(), guard.Current[model.User](ctx).ID)
 }
 
 func (c controller) edit(ctx *gin.Context) (profile, error) {

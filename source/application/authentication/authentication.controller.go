@@ -16,7 +16,12 @@ import (
 	"app/source/language"
 )
 
-const refreshCookie = "refresh_token"
+const (
+	refreshCookie = "refresh_token"
+	googleCookie  = "google_visit"
+
+	googleVisitLifetime = 10 * time.Minute
+)
 
 type controller struct {
 	service   service
@@ -31,6 +36,8 @@ func (c controller) mount(auth, signedIn *gin.RouterGroup) {
 	auth.POST("/login", c.guards.LimitByAddress("login", 10, time.Minute), interceptor.Handle(http.StatusOK, c.login))
 	auth.POST("/password/code", codes, interceptor.Handle(http.StatusNoContent, c.sendPasswordCode))
 	auth.PUT("/password", c.guards.LimitByAddress("reset", 30, time.Hour), interceptor.Handle(http.StatusOK, c.resetPassword))
+	auth.GET("/google", interceptor.HandleRedirect(c.goToGoogle))
+	auth.GET("/google/callback", c.guards.LimitByAddress("google", 30, time.Minute), interceptor.HandleRedirect(c.returnFromGoogle))
 	auth.POST("/refresh", interceptor.Handle(http.StatusOK, c.refresh))
 	auth.POST("/logout", interceptor.Handle(http.StatusNoContent, c.logout))
 	signedIn.PUT("/me/password", c.guards.LimitByUser("password", 10, time.Hour), interceptor.Handle(http.StatusOK, c.changePassword))
@@ -82,6 +89,30 @@ func (c controller) resetPassword(ctx *gin.Context) (session, error) {
 	return c.remember(ctx, started, err)
 }
 
+func (c controller) goToGoogle(ctx *gin.Context) (string, error) {
+	query, err := pipe.Query[googleStart](ctx)
+	if err != nil {
+		return "", err
+	}
+	address, visit := c.service.goToGoogle(ctx.Request.Context(), query.Next)
+	c.setCookie(ctx, googleCookie, visit, googleVisitLifetime, http.SameSiteLaxMode)
+	return address, nil
+}
+
+func (c controller) returnFromGoogle(ctx *gin.Context) (string, error) {
+	answer, err := pipe.Query[googleAnswer](ctx)
+	if err != nil {
+		return "", err
+	}
+	visit, _ := ctx.Cookie(googleCookie)
+	c.setCookie(ctx, googleCookie, "", 0, http.SameSiteLaxMode)
+	started, address := c.service.returnFromGoogle(ctx.Request.Context(), visit, answer)
+	if started.refreshToken != "" {
+		c.setCookie(ctx, refreshCookie, started.refreshToken, sessionLifetime, http.SameSiteStrictMode)
+	}
+	return address, nil
+}
+
 func (c controller) refresh(ctx *gin.Context) (session, error) {
 	token, _ := ctx.Cookie(refreshCookie)
 	renewed, err := c.service.refresh(ctx.Request.Context(), token)
@@ -90,7 +121,7 @@ func (c controller) refresh(ctx *gin.Context) (session, error) {
 
 func (c controller) logout(ctx *gin.Context) (any, error) {
 	token, _ := ctx.Cookie(refreshCookie)
-	c.setCookie(ctx, "", -1)
+	c.setCookie(ctx, refreshCookie, "", 0, http.SameSiteStrictMode)
 	return nil, c.service.logout(ctx.Request.Context(), token)
 }
 
@@ -105,19 +136,23 @@ func (c controller) changePassword(ctx *gin.Context) (session, error) {
 
 func (c controller) remember(ctx *gin.Context, started session, err error) (session, error) {
 	if err == nil {
-		c.setCookie(ctx, started.refreshToken, int(sessionLifetime.Seconds()))
+		c.setCookie(ctx, refreshCookie, started.refreshToken, sessionLifetime, http.SameSiteStrictMode)
 	}
 	return started, err
 }
 
-func (c controller) setCookie(ctx *gin.Context, token string, maxAge int) {
+func (c controller) setCookie(ctx *gin.Context, name, value string, lifetime time.Duration, sentFrom http.SameSite) {
+	maxAge := int(lifetime.Seconds())
+	if value == "" {
+		maxAge = -1
+	}
 	http.SetCookie(ctx.Writer, &http.Cookie{
-		Name:     refreshCookie,
-		Value:    token,
+		Name:     name,
+		Value:    value,
 		Path:     "/api/v1/auth",
 		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   c.httpsOnly,
-		SameSite: http.SameSiteStrictMode,
+		SameSite: sentFrom,
 	})
 }

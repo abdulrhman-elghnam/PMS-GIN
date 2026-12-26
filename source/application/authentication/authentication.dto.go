@@ -29,6 +29,16 @@ type passwordReset struct {
 	NewPassword string    `json:"newPassword" binding:"required,min=8,maxbytes=72"`
 }
 
+type googleStart struct {
+	Next string `form:"next" binding:"omitempty,startswith=/,max=1000"`
+}
+
+type googleAnswer struct {
+	Code  string `form:"code"`
+	State string `form:"state"`
+	Error string `form:"error"`
+}
+
 type session struct {
 	AccessToken  string `json:"accessToken"`
 	refreshToken string

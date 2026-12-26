@@ -2,7 +2,7 @@ TASK MANAGEMENT API - ENDPOINTS
 Go (Gin) + Angular + PostgreSQL
 
 Base path: /api/v1
-Total: 74 endpoints
+Total: 76 endpoints
 
 "Member" = anyone in the workspace.
 Names like task.update are the permissions from schema.sql.
@@ -20,6 +20,10 @@ POST    /auth/password/code
         Email a code to replace a forgotten password      Who: public
 PUT     /auth/password
         Set a new password (send the code)                Who: public
+GET     /auth/google
+        Go to Google to sign in (a page, not a request)   Who: public
+GET     /auth/google/callback
+        Google sends people back here                     Who: public
 POST    /auth/refresh
         Renew the session                                 Who: refresh token
 POST    /auth/logout
@@ -215,6 +219,9 @@ RULES YOUR GO CODE MUST ENFORCE (the database won't)
 6. Codes by email: 6 digits, for 10 minutes, one use, 5 tries. Always answer the
    same, so that nobody can find out which addresses have an account; the email
    says it.
+7. Google: recognise people by their Google id, not by their email address. Open
+   an existing account by its address only if Google looks after that address
+   (Gmail or Google Workspace), because others may have changed hands since.
 
 
 STATUS CODES

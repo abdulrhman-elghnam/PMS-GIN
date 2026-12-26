@@ -10,6 +10,7 @@ type User struct {
 	ID            uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	Email         string    `gorm:"type:citext;not null;unique"`
 	PasswordHash  string    `gorm:"not null" json:"-"`
+	GoogleID      *string   `gorm:"unique" json:"-"`
 	FullName      string    `gorm:"not null"`
 	AvatarURL     *string
 	DeactivatedAt *time.Time

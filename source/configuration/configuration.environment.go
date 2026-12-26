@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -15,15 +16,21 @@ import (
 )
 
 type Environment struct {
-	DatabaseURL       string
-	RedisURL          string
-	ClientOrigin      string
-	ServerOrigin      string
-	AccessTokenSecret string
-	EncryptionKey     []byte
-	ResendAPIKey      string
-	MailFrom          string
-	Port              string
+	DatabaseURL        string
+	RedisURL           string
+	ClientOrigin       string
+	ServerOrigin       string
+	AccessTokenSecret  string
+	EncryptionKey      []byte
+	GoogleClientID     string
+	GoogleClientSecret string
+	MailHost           string
+	MailPort           int
+	AppMail            string
+	AppPassword        string
+	ResendAPIKey       string
+	MailFrom           string
+	Port               string
 }
 
 func Load() (Environment, error) {
@@ -40,21 +47,27 @@ func Load() (Environment, error) {
 		return value
 	}
 
-	mailSetting := required
+	neededInRelease := required
 	if gin.IsDebugging() {
-		mailSetting = os.Getenv
+		neededInRelease = os.Getenv
 	}
 
-	encryptionKey := required("ENCRYPTION_KEY")
+	encryptionKey, mailPort := required("ENCRYPTION_KEY"), ""
 	env := Environment{
-		DatabaseURL:       required("DATABASE_URL"),
-		RedisURL:          required("REDIS_URL"),
-		ClientOrigin:      required("CLIENT_ORIGIN"),
-		ServerOrigin:      required("SERVER_ORIGIN"),
-		AccessTokenSecret: required("ACCESS_TOKEN_SECRET"),
-		ResendAPIKey:      mailSetting("RESEND_API_KEY"),
-		MailFrom:          mailSetting("MAIL_FROM"),
-		Port:              cmp.Or(os.Getenv("PORT"), "8080"),
+		DatabaseURL:        required("DATABASE_URL"),
+		RedisURL:           required("REDIS_URL"),
+		ClientOrigin:       required("CLIENT_ORIGIN"),
+		ServerOrigin:       required("SERVER_ORIGIN"),
+		AccessTokenSecret:  required("ACCESS_TOKEN_SECRET"),
+		GoogleClientID:     neededInRelease("OAUTH_GOOGLE_CLIENT_ID"),
+		GoogleClientSecret: neededInRelease("OAUTH_GOOGLE_CLIENT_SECRET"),
+		MailHost:           os.Getenv("MAIL_HOST"),
+		Port:               cmp.Or(os.Getenv("PORT"), "8080"),
+	}
+	if env.MailHost != "" {
+		mailPort, env.AppMail, env.AppPassword = required("MAIL_PORT"), required("APP_MAIL"), required("APP_PASSWORD")
+	} else {
+		env.ResendAPIKey, env.MailFrom = neededInRelease("RESEND_API_KEY"), neededInRelease("MAIL_FROM")
 	}
 	if len(missing) > 0 {
 		return Environment{}, fmt.Errorf("missing settings: %s (run from the server folder, where .env lives)", strings.Join(missing, ", "))
@@ -72,6 +85,12 @@ func Load() (Environment, error) {
 	env.EncryptionKey, err = hex.DecodeString(encryptionKey)
 	if err != nil || len(env.EncryptionKey) != 32 {
 		return Environment{}, errors.New("ENCRYPTION_KEY must be 64 characters from 0-9 and a-f: generate one with openssl rand -hex 32")
+	}
+	if env.MailHost != "" {
+		env.MailPort, err = strconv.Atoi(mailPort)
+		if err != nil {
+			return Environment{}, errors.New("MAIL_PORT must be a number, such as 465")
+		}
 	}
 	return env, nil
 }

@@ -24,9 +24,10 @@ type service struct {
 	tokens       shared.Tokens
 	codes        shared.Codes
 	mail         shared.Mail
+	google       shared.Google
 	clientOrigin string
 	debugging    bool
-	nobody       model.User
+	nobodysHash  string
 }
 
 func (s service) register(ctx context.Context, body registration) (session, error) {
@@ -56,13 +57,13 @@ func (s service) register(ctx context.Context, body registration) (session, erro
 }
 
 func (s service) login(ctx context.Context, body credentials) (session, error) {
-	user := s.nobody
+	var user model.User
 	found := s.db.WithContext(ctx).Limit(1).Find(&user, "email = ?", body.Email)
 	if found.Error != nil {
 		return session{}, found.Error
 	}
 	refused := exception.Unauthenticated(language.WrongEmailOrPassword)
-	if !s.security.CheckPassword(user.PasswordHash, body.Password) || found.RowsAffected == 0 || !user.IsActive() {
+	if !s.security.CheckPassword(cmp.Or(user.PasswordHash, s.nobodysHash), body.Password) || user.PasswordHash == "" || !user.IsActive() {
 		return session{}, refused
 	}
 

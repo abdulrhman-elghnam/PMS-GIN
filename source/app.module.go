@@ -52,7 +52,10 @@ func NewRouter(db *gorm.DB, rdb *redis.Client, env configuration.Environment) (*
 	if err != nil {
 		return nil, err
 	}
-	mail, err := service.NewMail(env.ResendAPIKey, env.MailFrom)
+	mail, err := service.NewResendMail(env.ResendAPIKey, env.MailFrom)
+	if env.MailHost != "" {
+		mail, err = service.NewMailboxMail(env.MailHost, env.MailPort, env.AppMail, env.AppPassword)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -70,12 +73,14 @@ func NewRouter(db *gorm.DB, rdb *redis.Client, env configuration.Environment) (*
 	public := api.Group("", guards.LimitByAddress("public", 600, time.Minute))
 	signedIn := api.Group("", guards.SignedIn, guards.LimitByUser("user", 300, time.Minute))
 
-	if err := authentication.Register(public, signedIn, db, guards, security, tokens, codes, mail, env.ClientOrigin); err != nil {
+	address := env.ServerOrigin + api.BasePath()
+	google := service.NewGoogle(env.GoogleClientID, env.GoogleClientSecret, address+"/auth/google/callback")
+	if err := authentication.Register(public, signedIn, db, guards, security, tokens, codes, mail, google, env.ClientOrigin); err != nil {
 		return nil, err
 	}
 	realtime.Register(public, signedIn, guards, events, env.ClientOrigin)
 	file.Register(api, storage.Public)
-	user.Register(signedIn, db, guards, storage.Public, env.ServerOrigin+api.BasePath()+"/files/")
+	user.Register(signedIn, db, guards, storage.Public, address+"/files/")
 	workspace.Register(signedIn, db, guards)
 	member.Register(signedIn, db, guards)
 	invitation.Register(signedIn, db, guards, security, mail, env.ClientOrigin)

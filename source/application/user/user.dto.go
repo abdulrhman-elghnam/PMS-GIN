@@ -5,21 +5,19 @@ import (
 
 	"github.com/google/uuid"
 
-	"app/source/database/model"
 	"app/source/dependencies/pipe"
 )
 
 type profile struct {
-	ID        uuid.UUID `json:"id"`
-	Email     string    `json:"email"`
-	FullName  string    `json:"fullName"`
-	AvatarURL *string   `json:"avatarUrl"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID          uuid.UUID `json:"id"`
+	Email       string    `json:"email"`
+	FullName    string    `json:"fullName"`
+	AvatarURL   *string   `json:"avatarUrl"`
+	HasPassword bool      `json:"hasPassword"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
-func toProfile(user model.User) profile {
-	return profile{user.ID, user.Email, user.FullName, user.AvatarURL, user.CreatedAt}
-}
+const profileColumns = "id, email, full_name, avatar_url, password_hash <> '' AS has_password, created_at"
 
 type fields struct {
 	FullName  pipe.Text `json:"fullName" binding:"required,max=100"`

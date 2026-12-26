@@ -26,6 +26,17 @@ func Handle[T any](status int, method func(*gin.Context) (T, error)) gin.Handler
 	}
 }
 
+func HandleRedirect(method func(*gin.Context) (address string, err error)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		address, err := method(c)
+		if err != nil {
+			exception.Fail(c, err)
+			return
+		}
+		c.Redirect(http.StatusSeeOther, address)
+	}
+}
+
 func HandleFile(method func(*gin.Context) (File, error)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		file, err := method(c)

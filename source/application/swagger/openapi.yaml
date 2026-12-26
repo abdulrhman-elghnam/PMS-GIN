@@ -123,6 +123,43 @@ paths:
         '400': { $ref: '#/components/responses/Error', description: 'The code is wrong or has expired (`fields.code` is `wrong`), or a field breaks a rule' }
         default: { $ref: '#/components/responses/Error' }
 
+  /auth/google:
+    get:
+      tags: [Account]
+      summary: Sign in with Google
+      description: |
+        For anyone. Open it as a page, for example with a link: it leads to Google, where scripts cannot follow.
+
+        Whoever signs in for the first time gets a new account without a password. If the email address
+        already has an account, it is used, but only when Google itself looks after the address: Gmail, or a
+        company with Google Workspace.
+      security: []
+      parameters:
+        - { name: next, in: query, description: 'The page of the client to open afterwards', schema: { type: string, pattern: '^/', maxLength: 1000, default: / } }
+      responses:
+        '303': { description: On to Google }
+        default: { $ref: '#/components/responses/Error' }
+
+  /auth/google/callback:
+    get:
+      tags: [Account]
+      summary: Come back from Google
+      description: |
+        For Google. Its console needs this whole address under "Authorized redirect URIs". At most 30 a
+        minute from one place.
+
+        Sets the `refresh_token` cookie and leads to the page asked for in `next`; `POST /auth/refresh` then
+        gives an access token. If signing in did not work, it leads to `/sign-in?google=failed` of the
+        client, or to `/sign-in?google=email` if the address may belong to someone else.
+      security: []
+      parameters:
+        - { name: state, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        '303': { description: On to the client }
+        default: { $ref: '#/components/responses/Error' }
+
   /auth/refresh:
     post:
       tags: [Account]
@@ -1224,12 +1261,13 @@ components:
 
     Profile:
       type: object
-      required: [id, email, fullName, avatarUrl, createdAt]
+      required: [id, email, fullName, avatarUrl, hasPassword, createdAt]
       properties:
         id: { type: string, format: uuid }
         email: { type: string, format: email }
         fullName: { type: string, examples: [Layla Hassan] }
         avatarUrl: { type: [string, 'null'], format: uri }
+        hasPassword: { type: boolean, description: 'False for an account made with Google, until it gets a password with a code by email' }
         createdAt: { type: string, format: date-time }
 
     WorkspaceFields:

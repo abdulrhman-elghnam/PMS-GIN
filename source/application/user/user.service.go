@@ -20,6 +20,10 @@ type service struct {
 	filesAddress string
 }
 
+func (s service) read(ctx context.Context, userID uuid.UUID) (profile, error) {
+	return readProfile(s.db.WithContext(ctx), userID)
+}
+
 func (s service) edit(ctx context.Context, userID uuid.UUID, current, edited fields) (profile, error) {
 	columns, _ := repository.Diff(current, edited)
 	return s.save(ctx, userID, columns)
@@ -42,7 +46,8 @@ func (s service) changeAvatar(ctx context.Context, userID uuid.UUID, file []byte
 }
 
 func (s service) save(ctx context.Context, userID uuid.UUID, columns map[string]any) (profile, error) {
-	var before, after model.User
+	var before model.User
+	var after profile
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		locked := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Omit("PasswordHash")
 		if err := locked.Take(&before, "id = ?", userID).Error; err != nil {
@@ -53,7 +58,9 @@ func (s service) save(ctx context.Context, userID uuid.UUID, columns map[string]
 				return err
 			}
 		}
-		return tx.Omit("PasswordHash").Take(&after, "id = ?", userID).Error
+		var err error
+		after, err = readProfile(tx, userID)
+		return err
 	})
 	if err != nil {
 		return profile{}, err
@@ -61,7 +68,13 @@ func (s service) save(ctx context.Context, userID uuid.UUID, columns map[string]
 	if name, uploaded := s.uploadedAvatar(before); uploaded && (after.AvatarURL == nil || *after.AvatarURL != *before.AvatarURL) {
 		s.deleteAvatar(ctx, name)
 	}
-	return toProfile(after), nil
+	return after, nil
+}
+
+func readProfile(db *gorm.DB, userID uuid.UUID) (profile, error) {
+	var found profile
+	err := db.Model(&model.User{}).Select(profileColumns).Take(&found, "id = ?", userID).Error
+	return found, err
 }
 
 func (s service) uploadedAvatar(user model.User) (name string, uploaded bool) {

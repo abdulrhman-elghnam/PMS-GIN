@@ -16,8 +16,10 @@ require (
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/resend/resend-go/v4 v4.20.1
 	github.com/swaggest/swgui v1.8.9
+	github.com/wneessen/go-mail v0.8.2
 	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0
+	golang.org/x/oauth2 v0.38.0
 	golang.org/x/text v0.45.0
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
