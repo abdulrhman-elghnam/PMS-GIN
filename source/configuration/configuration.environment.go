@@ -31,6 +31,7 @@ type Environment struct {
 	ResendAPIKey       string
 	MailFrom           string
 	Port               string
+	TrustedProxies     []string
 }
 
 func Load() (Environment, error) {
@@ -63,6 +64,7 @@ func Load() (Environment, error) {
 		GoogleClientSecret: neededInRelease("OAUTH_GOOGLE_CLIENT_SECRET"),
 		MailHost:           os.Getenv("MAIL_HOST"),
 		Port:               cmp.Or(os.Getenv("PORT"), "8080"),
+		TrustedProxies:     strings.FieldsFunc(os.Getenv("TRUSTED_PROXIES"), func(r rune) bool { return r == ',' || r == ' ' }),
 	}
 	if env.MailHost != "" {
 		mailPort, env.AppMail, env.AppPassword = required("MAIL_PORT"), required("APP_MAIL"), required("APP_PASSWORD")

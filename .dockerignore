@@ -1,0 +1,7 @@
+# Only what the build needs. Settings, passwords and uploaded pictures never get into the image.
+*
+!go.mod
+!go.sum
+!source
+source/storage
+**/.DS_Store

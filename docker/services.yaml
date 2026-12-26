@@ -1,0 +1,90 @@
+x-logs: &logs
+  driver: local
+
+services:
+  nginx:
+    image: nginx:1.30-alpine
+    ports:
+      # IPv4 only. Over IPv6 Docker can hide who is visiting, and then all visitors share one rate limit.
+      - 0.0.0.0:80:80
+    volumes:
+      - ./docker/nginx:/etc/nginx/conf.d:ro
+      # The app. "npm run build" in the client folder makes this folder.
+      - type: bind
+        source: ../client/dist/client/browser
+        target: /usr/share/nginx/html
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      server:
+        condition: service_healthy
+    networks: [outside]
+    restart: unless-stopped
+    logging: *logs
+
+  server:
+    build: .
+    env_file: .env.production
+    environment:
+      GIN_MODE: release
+      PORT: 8080
+      DATABASE_URL: postgres://tasks:${POSTGRES_PASSWORD:?it belongs in .env.production}@postgres:5432/tasks?sslmode=disable
+      REDIS_URL: redis://redis:6379
+      # nginx has an address in one of these ranges. Nobody else can reach this container.
+      TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    volumes:
+      - pictures:/app/source/storage
+    healthcheck:
+      test: wget -qO /dev/null http://127.0.0.1:8080/health
+      start_period: 1m
+      start_interval: 1s
+      interval: 1m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [outside, inside]
+    restart: unless-stopped
+    logging: *logs
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: tasks
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?it belongs in .env.production}
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      # With -h, because at the very first start it answers without it before it is ready.
+      test: pg_isready -h 127.0.0.1 -U tasks
+      start_period: 1m
+      start_interval: 1s
+      interval: 1m
+    networks: [inside]
+    restart: unless-stopped
+    logging: *logs
+
+  redis:
+    image: redis:8-alpine
+    # Codes, rate limits and finished PDFs. None of it has to survive a restart.
+    command: [redis-server, --save, "", --maxmemory, 128mb, --maxmemory-policy, allkeys-lru]
+    tmpfs: /data
+    healthcheck:
+      test: redis-cli ping
+      start_period: 1m
+      start_interval: 1s
+      interval: 1m
+    networks: [inside]
+    restart: unless-stopped
+    logging: *logs
+
+networks:
+  outside:
+  inside:
+    internal: true
+
+volumes:
+  database:
+  pictures:

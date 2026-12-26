@@ -1,0 +1,7 @@
+# Starts everything: docker compose up -d --build
+name: project-management
+
+include:
+  - path: docker/services.yaml
+    project_directory: .
+    env_file: .env.production

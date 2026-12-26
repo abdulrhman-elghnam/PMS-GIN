@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -34,8 +35,8 @@ import (
 
 func NewRouter(db *gorm.DB, rdb *redis.Client, env configuration.Environment) (*gin.Engine, error) {
 	router := gin.New()
-	if err := router.SetTrustedProxies(nil); err != nil {
-		return nil, err
+	if err := router.SetTrustedProxies(env.TrustedProxies); err != nil {
+		return nil, fmt.Errorf("TRUSTED_PROXIES must hold addresses such as 172.16.0.0/12: %w", err)
 	}
 	router.Use(middleware.RequestID, middleware.Logger, middleware.Recovery(), middleware.CORS(env.ClientOrigin))
 	router.NoRoute(func(c *gin.Context) {
